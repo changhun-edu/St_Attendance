@@ -514,6 +514,16 @@ body.hide-bar main{padding-bottom:0}
 .kwchip svg{width:14px;height:14px}
 .lownote{display:flex;gap:8px;align-items:flex-start;font-size:14px;line-height:1.55;color:var(--ink-2);padding:10px 12px;border-radius:10px;background:var(--etc-bg)}
 .lownote svg{width:18px;height:18px;flex:none;margin-top:2px;color:var(--etc)}
+/* 친척 호칭 바로 답하기 */
+.kinans{display:flex;flex-direction:column;gap:4px;padding:14px 16px;border-radius:14px;border-left:5px solid currentColor}
+.kinans.no{background:var(--no-bg);color:var(--no)} .kinans.ok{background:var(--ok-bg);color:var(--ok)}
+.kinans .kk{font-size:12.5px;font-weight:700;letter-spacing:.04em}
+.kinans b{font-family:var(--display);font-size:17.5px;line-height:1.45}
+.kinans span.ks{font-size:14.5px;color:var(--ink-2);line-height:1.55}
+.kinans .tlink{align-self:flex-start;color:inherit;margin-top:6px}
+.notcover{display:flex;flex-direction:column;gap:6px;padding:12px 14px;border-radius:12px;background:var(--no-bg);border-left:4px solid var(--no);font-size:14.5px;color:var(--ink-2);line-height:1.6}
+.notcover .nk{font-size:13px;font-weight:700;color:var(--no);letter-spacing:.04em}
+.notcover .tlink{align-self:flex-start;margin-top:2px;color:var(--no)}
 </style>
 
 </head>
@@ -682,7 +692,67 @@ const KIND = {
   no:{label:'미인정 결석으로 처리돼요', full:'미인정 결석', cls:'no',  short:'미인정'},
   etc:{label:'기타 결석으로 처리돼요', full:'기타 결석',  cls:'etc', short:'기타'},
   guide:{label:'처리 기준이에요', full:'처리 기준·정정', cls:'ill', short:'기준'},
+  notfam:{label:'경조사 출석인정 대상이 아니에요', full:'경조사 출석인정 대상 아님', cls:'no', short:'대상 아님'},
 };
+/* 친척 호칭 사전: 긴 말부터 맞춰 '이모할머니'가 '이모'·'할머니'로 쪼개지지 않게 함 */
+const KIN_GROUPS={
+ parent:{rel:'부모',death:5,wed:1},
+ grand:{rel:'조부모',death:5,wed:0},
+ great:{rel:'증조부모',death:3,wed:0},
+ sib:{rel:'형제자매',death:3,wed:1},
+ sibsp:{rel:'형제자매의 배우자',death:3,wed:0},
+ uncle:{rel:'부모의 형제자매와 그 배우자',death:3,wed:0},
+ gsib:{rel:'조부모의 형제자매',death:0,wed:0},
+ cousin:{rel:'사촌·오촌 등 방계 친척',death:0,wed:0},
+ niece:{rel:'형제자매의 자녀',death:0,wed:0},
+ gg:{rel:'고조부모',death:0,wed:0},
+ inlaw:{rel:'사돈 등 인척',death:0,wed:0},
+};
+const KIN_WORDS={
+ parent:['아버지','어머니','아빠','엄마','부모','부친','모친'],
+ grand:['할머니','할아버지','외할머니','외할아버지','친할머니','친할아버지','조부모','조부','조모','외조부','외조모'],
+ great:['증조할머니','증조할아버지','외증조할머니','외증조할아버지','증조부모','증조부','증조모','외증조'],
+ sib:['형제','자매','언니','오빠','누나','동생','남동생','여동생'],
+ sibsp:['형수','제수','계수','매형','매제','형부','제부','올케','새언니'],
+ uncle:['큰아버지','작은아버지','큰어머니','작은어머니','큰아빠','작은아빠','큰엄마','작은엄마','삼촌','숙부','숙모','백부','백모','고모','고모부','이모','이모부','외삼촌','외숙모','외숙부'],
+ gsib:['이모할머니','이모할아버지','고모할머니','고모할아버지','큰할아버지','작은할아버지','큰할머니','작은할머니','종조부','종조모','숙조부','숙조모','대고모','왕고모','왕이모','외종조부'],
+ cousin:['사촌','외사촌','이종사촌','고종사촌','친사촌','오촌','육촌','당숙','당숙모','종숙','재당숙'],
+ niece:['조카','조카딸','외조카','생질','질녀'],
+ gg:['고조할머니','고조할아버지','고조부','고조모'],
+ inlaw:['사돈'],
+};
+const KIN_LIST=Object.entries(KIN_WORDS).flatMap(([g,ws])=>ws.map(w=>({w,g}))).sort((a,b)=>b.w.length-a.w.length);
+const KIN_NO_WORDS=KIN_LIST.filter(x=>!KIN_GROUPS[x.g].death).map(x=>x.w);
+function kinFind(text){
+  const s=String(text).replace(/\s+/g,''); const used=new Array(s.length).fill(false); const out=[];
+  KIN_LIST.forEach(({w,g})=>{ let i=s.indexOf(w);
+    while(i>=0){ let free=true; for(let j=i;j<i+w.length;j++) if(used[j]){free=false;break;}
+      if(free){ for(let j=i;j<i+w.length;j++) used[j]=true; out.push({w,g,pos:i}); }
+      i=s.indexOf(w,i+1); } });
+  return out.sort((a,b)=>a.pos-b.pos);
+}
+/* 검색용: 대상이 아닌 호칭은 '비대상친척'이라는 한 낱말로 바꿈 (띄어 쓴 '작은 할아버지'도 포함) */
+const KIN_NO_RE=new RegExp('('+KIN_NO_WORDS.map(w=>[...w].join('\\s*')).join('|')+')','g');
+const kinRewrite=q=>String(q).replace(KIN_NO_RE,' 비대상친척 ');
+const EV_DEATH=/(사망|돌아가|장례|상을|상당|초상|빈소|조문|별세|부고|발인|삼일장|상가|임종)/;
+const EV_WED=/(결혼|혼례|예식|웨딩)/;
+const EV_ASK=/(출석인정|경조사|공결|결석|인정)/;
+const EV_OTHER=/(간병|돌보|돌봐|봉양|병원|입원|여행|방문|생신|생일|칠순|팔순|환갑|제사|이사)/;
+function kinAnswer(q){
+  const kin=kinFind(q); if(!kin.length) return null;
+  let ev=EV_DEATH.test(q)?'death':EV_WED.test(q)?'wed':null;
+  if(!ev){ if(EV_OTHER.test(q)||!EV_ASK.test(q)) return null; ev='death'; }
+  const k=kin.find(x=>KIN_GROUPS[x.g][ev]===0)||kin[0]; const G=KIN_GROUPS[k.g]; const d=G[ev];
+  const what=ev==='death'?'사망':'결혼';
+  if(d) return {ok:true,w:k.w,rel:G.rel,d,ev,
+    title:`${k.w}(${G.rel}) ${what}은 ${d}일 출석인정이에요`,
+    sub:ev==='death'?'토·일·공휴일·재량휴업일은 빼고 셉니다. 사망은 그날을 빼고 다음 날부터 셀 수 있어요.':'결혼은 형제자매·부모만 1일 인정됩니다.',
+    btn:'인정 기간 계산하기', to:'family'};
+  return {ok:false,w:k.w,rel:G.rel,ev,
+    title:`${k.w}(${G.rel}) ${what}은 경조사 출석인정 대상이 아니에요`,
+    sub:ev==='death'?'경조사 출석인정은 부모·조부모·증조부모, 형제자매와 그 배우자, 부모의 형제자매와 그 배우자만 해당돼요. 미리 교외체험학습을 신청하면 출석인정, 아니면 학교장이 인정할 때 기타 결석이 됩니다.':'결혼은 형제자매·부모의 결혼만 1일 인정돼요. 미리 교외체험학습을 신청하면 출석인정, 아니면 학교장이 인정할 때 기타 결석이 됩니다.',
+    btn:'처리 방법 보기', to:'family-out'};
+}
 const LINK_DISEASE = {href:'https://infectious-diseases.vercel.app/', title:'감염병 등교중지 안내', sub:'병명 검색 · 등교중지 기간 · 출석인정 절차'};
 const LINK_TRIP = {href:withSc('https://educational-travel.vercel.app/'), title:'교외체험학습 안내', sub:'신청 기한 계산 · 사유 적절성 자가진단'};
 const SYN = {'돌아가':'사망','돌아가셨':'사망','상을':'사망','초상':'사망','상가':'사망','장례식':'장례','열':'감기','아파':'질병','아프':'질병','아픔':'질병','놀러':'여행','해외여행':'여행','친가':'조부모','외가':'외조부모','코로나':'감염병','독감':'감염병','입원':'병원','다쳐':'치료','다쳤':'치료','안가':'출석 거부','안감':'출석 거부','결혼식':'결혼','무단':'태만','학폭':'학교폭력','운동':'선수','시합':'대회','경기':'대회','이사':'전학','전출':'전학','전입':'전학','입시':'입학시험','진학':'상급학교','국제중':'중학교','예술중':'중학교','체육중':'중학교','실기':'실기고사','면접':'면접','늦게':'지각','일찍':'조퇴','귀가':'조퇴','보건실':'결과','결석계':'결석신고서','진료확인서':'진단서','소견서':'진단서','엔이아이에스':'나이스'};
@@ -746,11 +816,24 @@ const CASES = [
 
  {id:'family', g:['fam'], kind:'ok', title:'가족 경조사가 있어요', sub:'결혼, 장례, 입양',
   kw:['결혼','장례','사망','상','돌아가','입양','경조사','조부모','할머니','할아버지','외할머니','외할아버지','형제','자매','삼촌','고모','이모'],
-  summary:'가까운 가족의 결혼·사망·입양은 정해진 일수만큼 출석으로 인정됩니다. 토요일·공휴일·재량휴업일은 일수에 넣지 않습니다.',
+  summary:'기재요령에 정해진 가족의 결혼·사망·입양만 정해진 일수만큼 출석으로 인정됩니다. 사망은 부모·조부모·증조부모, 형제자매와 그 배우자, 부모의 형제자매(삼촌·고모·이모·외삼촌 등)와 그 배우자까지, 결혼은 형제자매·부모까지입니다. 토요일·공휴일·재량휴업일은 일수에 넣지 않습니다.',
+  vlabel:'출석인정 결석 · 정해진 가족만',
+  notcover:'이모할머니·고모할머니·작은할아버지처럼 조부모의 형제자매와 그 배우자, 사촌·오촌, 조카, 고조부모는 경조사 출석인정 대상이 아니에요. 삼촌·이모 등의 결혼도 대상이 아닙니다.',
   docs:['학교 안내에 따른 결석신고서 (증빙은 학교 기준)'], deadline:'학교 안내에 따라 제출',
   record:'출석인정 결석은 출석으로 처리되며 사유를 적지 않습니다.',
-  calc:'family',
+  calc:'family', rel:['family-out','trip'],
   deep:{law:'별표 8 제2호 나목 6)', note:'사유가 발생한 날을 포함해 전후로 쓰는 것이 원칙. 사망은 그날을 빼고 다음 날부터 처리할 수 있음. 기간 안에 학생이 상황에 따라 등교해도 됨.', remark:'사유 미기재.', nice:'일일출결관리(담임용) › 출석인정 결석'}},
+ {id:'family-out', g:['fam'], kind:'notfam', title:'목록에 없는 친척의 장례·결혼이에요', sub:'이모할머니, 작은할아버지, 사촌, 조카 등',
+  vlabel:'경조사 출석인정 대상 아님',
+  kw:['비대상친척','친척','친인척','장례','사망','결혼','경조사','이모할머니','고모할머니','작은할아버지','큰할아버지','종조부','숙조부','사촌','오촌','당숙','조카','고조부모'],
+  summary:'경조사 출석인정은 기재요령에 정해진 가족에게만 적용됩니다. 이모할머니·고모할머니·작은할아버지 같은 조부모의 형제자매, 사촌·오촌, 조카 등의 장례나 결혼은 경조사 출석인정 대상이 아닙니다. 미리 교외체험학습을 신청해 학교장 허가를 받으면 출석으로 인정되고, 그렇지 않으면 학교장이 부득이한 사정으로 인정할 때 기타 결석이 됩니다.',
+  checks:['교외체험학습을 신청해 학교장 허가를 받음 → 출석인정 결석 (학칙이 정한 연간 일수 안에서, 다녀온 뒤 보고서 제출)','체험학습으로 처리하지 못했지만 학교장이 합당한 사유로 인정 → 기타 결석 (특기사항에 사유가 적힘)','둘 다 아니면 → 미인정 결석'],
+  docs:['교외체험학습으로: 신청서·학습계획서 + 다녀온 뒤 보고서','기타 결석으로: 결석신고서 + 사정을 확인할 수 있는 자료 (학교 기준)'], docsMode:'one',
+  deadline:'체험학습은 출발 전 신청이 원칙 (사후 신청 허용 여부는 학칙과 학교장 판단)',
+  record:'체험학습으로 인정되면 출석인정 결석이라 사유를 적지 않습니다. 기타 결석이면 결석일수 "기타"란에 기록되고 특기사항에 사유가 적힙니다.',
+  tip:'상을 당하면 그날 아침 담임 선생님께 먼저 연락해 체험학습으로 신청할 수 있는지부터 확인하세요. 학칙의 체험학습 연간 일수를 이미 다 썼다면 체험학습으로는 처리할 수 없습니다.',
+  rel:['family','trip','other'],
+  deep:{law:'별표 8 제2호 나목 6) 경조사 표(대상 외), 나목 3) 교외체험학습, 마목 4) 그 밖의 합당한 사유', note:'학교생활기록부 종합지원센터 답변(2026.9.4): 작은할아버지(숙조부)는 경조사 대상이 아니므로 경조사로 인한 출석인정결석 대상이 아님. 같은 촌수인 이모할머니·고모할머니(조부모의 자매)도 같은 판단. 다만 일부 교육청 상담 창구에서 종조부를 조부모로 인정한다고 안내한 사례가 있어 해석 차이가 있을 수 있으므로, 민원 소지가 있으면 관할 교육청에 확인.', remark:'체험학습으로 처리하면 사유 미기재. 기타 결석이면 1일이라도 사유 입력. 예: "친척 장례(1일)"', nice:'일일출결관리(담임용) › 출석인정 결석 또는 기타'}},
  {id:'care', g:['fam'], kind:'etc', title:'가족 간병·집안일 때문이에요', sub:'봉양, 가사 조력, 간병',
   kw:['간병','봉양','가사','집안일','돌봄','동생','부모 입원'],
   summary:'부모·가족 봉양, 가사 조력, 간병처럼 부득이한 개인 사정으로 학교장이 인정하면 기타 결석입니다. 하루라도 사유가 생활기록부에 적힙니다.',
@@ -969,6 +1052,7 @@ const CASE_Q={
  hospital:['장기간 결석하는 학생의 출결은 어떤 기준과 절차에 따라 관리해야 하나요?','병원학교는 출석으로 인정되나요','오래 입원해야 해서 학교에 못 가요'],
  period:['생리통 때문에 결석하면 어떻게 처리되나요','여학생 생리통 결석 한 달에 하루 인정'],
  family:['학생이 가족의 사망으로 결석한 경우 출석으로 인정되는 기간은 며칠인가요?','할머니가 돌아가셨어요 며칠 쉬어도 되나요','가족 결혼식 때문에 결석','장례 때문에 학교에 못 갔어요'],
+ 'family-out':['이모할머니가 돌아가셨는데 출석인정 되나요','작은할아버지 장례로 결석하면 어떻게 되나요','사촌 결혼식 때문에 결석','친척 장례는 출석인정인가요'],
  care:['학생이 개인적인 가정 사정으로 결석한 경우 기타결석으로 처리할 수 있나요?','가족 간병 때문에 결석','동생을 돌보느라 학교에 못 갔어요'],
  other:['학생이 개인적인 가정 사정으로 결석한 경우 기타결석으로 처리할 수 있나요?','다른 사유에 없는 결석은 어떻게 처리되나요'],
  trip:['가족여행을 위해 교외체험학습을 신청한 경우 출석으로 인정받을 수 있나요?','교외체험학습 결과보고서를 제출하지 않으면 출결은 어떻게 처리되나요?','학생이 해외여행을 다녀오는 경우에도 교외체험학습으로 출석을 인정받을 수 있나요?','가족여행을 가려면 어떻게 신청해요','체험학습 보고서는 언제 내요','교외체험학습 신청서를 사전에 제출하지 못한 경우에도 출석을 인정받을 수 있나요?','체험학습 신청 없이 다녀왔어요'],
@@ -1045,7 +1129,7 @@ function seasonBanner(){
   return `<button class="season" data-case="transfer"><span class="sico">!</span><span class="st"><b>방학 중에 전학하나요?</b><small>두 학교 개학일이 다르면 그 사이가 결석으로 남을 수 있어요</small></span>${svg('i-chev')}</button>`;
 }
 function doorHTML(g){
-  const order=['ok','ill','etc','no','guide'];
+  const order=['ok','ill','etc','no','notfam','guide'];
   const kinds=[...new Set(CASES.filter(c=>c.g.includes(g.id)&&vis(c)).map(c=>c.kind))].sort((a,b)=>order.indexOf(a)-order.indexOf(b));
   return `<button class="door" data-g="${g.id}" style="--t:var(--t-${g.id})"><span class="ico">${svg(g.ico)}</span><b>${g.name}</b><small>${g.desc}</small><span class="dots">${kinds.map(k=>`<i class="d-${KIND[k].cls}">${KIND[k].short}</i>`).join('')}</span></button>`;
 }
@@ -1162,7 +1246,7 @@ function rowHTML(c,q,hint,best){
   if(hint) s=`<em class="qh">“${esc(hint)}”</em>`;
   return `<button class="row k-${KIND[c.kind].cls}${best?' best':''}" data-case="${c.id}"><span class="bar"></span><span class="t">${best?'<span class="bestlab">가장 가까운 답</span>':''}<b>${c.tOnly?'<span class="ttag">선생님용</span>':''}${t}</b><span>${s}</span></span>${badge(c.kind)}<span class="arr">${svg('i-chev')}</span></button>`;
 }
-const KORDER=['ok','ill','etc','no','guide'];
+const KORDER=['ok','ill','etc','no','notfam','guide'];
 function groupHTML(gid){
   const g=GROUPS.find(x=>x.id===gid); const list=CASES.filter(c=>c.g.includes(gid)&&vis(c));
   let body;
@@ -1245,7 +1329,7 @@ function caseHTML(id){
   const rel=(c.rel||[]).map(r=>CASES.find(x=>x.id===r)).filter(x=>x&&vis(x));
   const sib=CASES.filter(x=>x.id!==c.id && x.g.includes(g.id) && !rel.includes(x) && vis(x));
   const tmode=isT();
-  const verdictSub = c.kind==='ok'?'출석으로 봅니다 · 결석일수에 들어가지 않아요' : c.kind==='ill'?'결석일수 "질병"란에 남아요' : c.kind==='etc'?'결석일수 "기타"란에 남고, 사유가 적혀요' : c.kind==='guide'?'결석 종류가 아니라 처리 기준·절차 안내예요' : '결석일수 "미인정"란에 남아요';
+  const verdictSub = c.kind==='ok'?'출석으로 봅니다 · 결석일수에 들어가지 않아요' : c.kind==='ill'?'결석일수 "질병"란에 남아요' : c.kind==='etc'?'결석일수 "기타"란에 남고, 사유가 적혀요' : c.kind==='guide'?'결석 종류가 아니라 처리 기준·절차 안내예요' : c.kind==='notfam'?'체험학습 신청이나 기타 결석으로 처리할 수 있어요' : '결석일수 "미인정"란에 남아요';
   const [lead,rest]=splitLead(c.summary);
   const noDocs=c.docs.length===1 && /따로 낼 서류는 없습니다/.test(c.docs[0]);
   let todo;
@@ -1255,13 +1339,14 @@ function caseHTML(id){
   const tnote=(label,body)=>`<div class="tnote"><span class="tl-k">선생님 메모 · ${label}</span><div>${body}</div></div>`;
   const dia=diagramHTML(c);
   const fromS=state.from==='search'&&state.q;
+  const kaS=fromS&&c.notcover?kinAnswer(state.q):null; const kinWarn=kaS&&!kaS.ok?kaS:null;
   return `
   <div class="case-root${tmode?' teacher':''}" id="caseroot">
   <section class="band tint" style="--t:var(--t-${g.id})"><div class="wrap">
     ${fromS?`<button type="button" class="back" data-backsearch>${svg('i-left')}<span>‘${esc(state.q)}’ 검색 결과로 돌아가기${state.n?` (${state.n}건)`:''}</span></button>`:''}
     ${fromS?'':`<div class="crumb-row">${crumbHTML([{label:'처음',go:'data-home'},{label:g.name,go:`data-g="${g.id}"`},{label:c.title}])}</div>`}
     <h1 class="ctitle">${esc(c.title)}</h1>
-    <div class="verdict-face ${k.cls}"><b>${k.full}</b><span>${verdictSub}</span></div>
+    <div class="verdict-face ${k.cls}"><b>${esc(c.vlabel||k.full)}</b><span>${verdictSub}</span></div>
     ${tmode?'':`<button type="button" class="tlink" data-seg="t">선생님이세요? 근거 조항·나이스 입력 경로 보기</button>`}
     ${c.kind==='ok'&&!['hospital','exchange','protect'].includes(c.id)?`<p class="infoline">${svg('i-info')}<span>일부 시간만 빠지면 출석인정 지각·조퇴·결과로 처리되어 횟수에 들어가지 않아요.</span></p>`:''}
   </div></section>
@@ -1272,6 +1357,7 @@ function caseHTML(id){
       ${rest?`<p class="rest">${esc(rest)}</p>`:''}
       ${c.checks?`<ul class="ul" style="font-size:15px">${c.checks.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:''}
     </div>
+    ${c.notcover?`<div class="notcover">${kinWarn?`<span class="nk">검색하신 ‘${esc(kinWarn.w)}’(${esc(kinWarn.rel)})는 이 표의 대상이 아니에요</span>`:`<span class="nk">이런 친척은 해당하지 않아요</span>`}<span>${esc(c.notcover)}</span><button type="button" class="tlink" data-case="family-out">목록에 없는 친척일 때 처리 방법 ›</button></div>`:''}
     ${dia?`<div class="dia">${dia}</div>`:''}
     ${tnote('근거', esc(c.deep.law)+(c.deep.note?`<br>${esc(c.deep.note)}`:''))}
     ${todo}
@@ -1419,7 +1505,7 @@ function buildIndex(){
   const docs=[];
   const mk=(type,ref,fields,core,qs)=>{
     const all=new Map(), cr=new Map(); let len=0;
-    fields.forEach(([tx,w],fi)=>{ toks(tx).forEach(t=>{ all.set(t,(all.get(t)||0)+w); if(core.includes(fi)) cr.set(t,(cr.get(t)||0)+w); len+=w; }); });
+    fields.forEach(([tx,w],fi)=>{ toks(kinRewrite(tx)).forEach(t=>{ all.set(t,(all.get(t)||0)+w); if(core.includes(fi)) cr.set(t,(cr.get(t)||0)+w); len+=w; }); });
     docs.push({type,ref,all,core:cr,len,qs:qs||[]});
   };
   CASES.forEach(c=>mk('case',c,[
@@ -1438,7 +1524,7 @@ function buildIndex(){
 const K1=1.2, BB=.75;
 function searchScore(q){
   if(!IDX) buildIndex();
-  const raw=q.toLowerCase().replace(/[?.!,]/g,' ').split(/\s+/).filter(Boolean);
+  const raw=kinRewrite(q).toLowerCase().replace(/[?.!,]/g,' ').split(/\s+/).filter(Boolean);
   const lit=new Set(), syn=new Set();
   raw.forEach(w=>{ toks(w).forEach(t=>lit.add(t)); const st=stem(w);
     for(const k in SYN){ if(w.startsWith(k)||st.startsWith(k)) toks(SYN[k]).forEach(t=>syn.add(t)); } });
@@ -1452,6 +1538,9 @@ function searchScore(q){
     lit.forEach(t=>{ const tf=d.all.get(t); if(tf){ s+=idf(t)*sat(tf,d.len); if(d.core.has(t)) cm+=idf(t); } });
     syn.forEach(t=>{ const tf=d.core.get(t); if(tf) s+=.8*idf(t)*sat(tf,d.len); });
     return {d,s,core:maxS>0&&cm>=maxS*.5}; }).filter(x=>x.s>0);
+  /* 대상이 아닌 친척만 나오면 「가족 경조사」 카드를 뒤로 미룸 */
+  const ka=kinAnswer(q);
+  if(ka&&!ka.ok) res.forEach(x=>{ if(x.d.type==='case'){ if(x.d.ref.id==='family') x.s*=.35; if(x.d.ref.id==='family-out'){ x.s*=1.5; x.core=true; } } });
   res.sort((a,b)=>b.s-a.s);
   return {res,maxS,raw,lit,idf};
 }
@@ -1460,7 +1549,10 @@ const BEST_RATIO=1.5;
 function search(q){
   q=q.trim(); const box=$('#results'); $('#qclr').hidden=!q;
   if(!q){box.innerHTML='';return;}
-  const {res,raw,lit,idf,maxS}=searchScore(q);
+  const {res,lit,idf,maxS}=searchScore(q);
+  const raw=q.toLowerCase().replace(/[?.!,]/g,' ').split(/\s+/).filter(Boolean); /* 화면 표시용(원래 검색어) */
+  const ka=kinAnswer(q);
+  const kinBox=ka?`<div class="kinans ${ka.ok?'ok':'no'}"><span class="kk">${ka.ok?'출석인정 대상':'경조사 출석인정 대상 아님'}</span><b>${esc(ka.title)}</b><span class="ks">${esc(ka.sub)}</span><button type="button" class="tlink" data-case="${ka.to}">${esc(ka.btn)} ›</button></div>`:'';
   const shown=res.filter(x=>x.d.type!=='case'||vis(x.d.ref));
   const top=shown.length?shown[0].s:0;
   const sentence=raw.length>=3;
@@ -1470,7 +1562,7 @@ function search(q){
   const best=sentence&&picked.length>0&&(picked.length===1||picked[0].s>=picked[1].s*BEST_RATIO);
   /* 문장 질문일 때: 가장 비슷한 예상 질문을 보여줌 */
   const hintOf=x=>{ if(!sentence||!x.d.qs.length||!maxS) return ''; let bq='',br=0;
-    x.d.qs.forEach(qq=>{ const set=new Set(toks(qq)); let m=0; lit.forEach(t=>{ if(set.has(t)) m+=idf(t); }); const r=m/maxS; if(r>br){br=r;bq=qq;} });
+    x.d.qs.forEach(qq=>{ const set=new Set(toks(kinRewrite(qq))); let m=0; lit.forEach(t=>{ if(set.has(t)) m+=idf(t); }); const r=m/maxS; if(r>br){br=r;bq=qq;} });
     return br>=.4?bq:''; };
   const orow=(x,b)=>{ const r=x.d.ref, at=x.d.type==='faq'?`data-faq="${r.i}"`:x.d.type==='basic'?`data-basic="${r.i}"`:`data-today`;
     const hint=hintOf(x);
@@ -1479,7 +1571,7 @@ function search(q){
   const kws=sentence?raw.map((w,i)=>({i,s:stem(w),w})).filter(x=>x.s.length>=2&&!STOPW.has(x.s)&&!STOPW.has(x.w)).slice(0,6):[];
   const chips=kws.length?`<div class="kwline"><span>이해한 핵심어</span>${kws.map(x=>`<button type="button" class="kwchip" data-rm="${x.i}" aria-label="${esc(x.s)} 빼고 다시 검색">${esc(x.s)}${svg('i-x')}</button>`).join('')}</div>`:'';
   const low=sentence&&picked.length?`<p class="hint">가장 가까운 안내를 찾았어요. 질문과 다르면 담임 선생님께 확인하거나 <a href="https://star.moe.go.kr/web/main/index.do" target="_blank" rel="noopener">학교생활기록부 종합지원포털</a>의 기재 문의(Q&A)를 이용하세요.</p>`:'';
-  box.innerHTML=chips+low+(picked.length?`<div class="rows">${picked.map((x,i)=>x.d.type==='case'?rowHTML(x.d.ref,hl,hintOf(x),best&&i===0):orow(x,best&&i===0)).join('')}</div>`:`<div class="empty">"${esc(q)}"에 맞는 사유를 찾지 못했습니다. 아래 버튼에서 가까운 경우를 골라보세요. 그래도 애매하면 <a href="https://star.moe.go.kr/web/main/index.do" target="_blank" rel="noopener">학교생활기록부 종합지원포털</a>의 기재 문의(Q&A)에서 확인할 수 있습니다.</div>`);
+  box.innerHTML=kinBox+chips+low+(picked.length?`<div class="rows">${picked.map((x,i)=>x.d.type==='case'?rowHTML(x.d.ref,hl,hintOf(x),best&&i===0):orow(x,best&&i===0)).join('')}</div>`:`<div class="empty">"${esc(q)}"에 맞는 사유를 찾지 못했습니다. 아래 버튼에서 가까운 경우를 골라보세요. 그래도 애매하면 <a href="https://star.moe.go.kr/web/main/index.do" target="_blank" rel="noopener">학교생활기록부 종합지원포털</a>의 기재 문의(Q&A)에서 확인할 수 있습니다.</div>`);
   bindRows();
   box.querySelectorAll('[data-faq]').forEach(b=>b.onclick=()=>{const d=document.querySelectorAll('details.ac')[+b.dataset.faq]; if(!d)return; d.open=true; d.scrollIntoView({block:'start',behavior:'smooth'});});
   box.querySelectorAll('[data-basic]').forEach(b=>b.onclick=()=>{const bs=$('details.basics'); if(!bs)return; bs.open=true; const sec=bs.querySelectorAll('.bbody > .sec')[+b.dataset.basic]; (sec||bs).scrollIntoView({block:'start',behavior:'smooth'});});
@@ -1490,7 +1582,7 @@ function search(q){
 /* ---------- 이벤트 ---------- */
 function bindRows(){ document.querySelectorAll('[data-case]').forEach(b=>b.onclick=()=>{
   const id=b.dataset.case;
-  if(b.closest('#results') && state.v==='home' && state.q) go({v:'case',id,from:'search',q:state.q,n:document.querySelectorAll('#results [data-case]').length,depth:1});
+  if(b.closest('#results') && state.v==='home' && state.q) go({v:'case',id,from:'search',q:state.q,n:document.querySelectorAll('#results .row[data-case]').length,depth:1});
   else if(state.v==='case' && state.from==='search') go({v:'case',id,from:'search',q:state.q,n:state.n,depth:(state.depth||1)+1});
   else go({v:'case',id});
 }); }
